@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NAS Live Recorder 控制台</title>
+  <link rel="stylesheet" href="/styles.css?v=2.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+</head>
+<body>
+  <div class="app-layout">
+    <!-- 纵向侧边栏 Vertical Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="brand-logo">📹</div>
+        <div class="brand-text">
+          <h2>NAS Live</h2>
+          <span class="brand-sub">Recorder Console</span>
+        </div>
+      </div>
+      
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-target="dashboard">
+          <span class="nav-icon">📊</span> 仪表盘
+        </button>
+        <button class="nav-item" data-target="preview">
+          <span class="nav-icon">📺</span> 实时预览
+        </button>
+        <button class="nav-item" data-target="config">
+          <span class="nav-icon">⚙️</span> 配置中心
+        </button>
+        <button class="nav-item" data-target="logs">
+          <span class="nav-icon">📜</span> 日志与文件
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="wizardBtn" class="wizard-trigger-btn">✨ 首次配置向导</button>
+        <div class="service-status">
+          <span id="statusDot" class="status-indicator-dot"></span>
+          <span id="serviceStatusText">服务后台巡检中</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 主工作区 Main Content -->
+    <main class="main-content">
+      <header class="content-header">
+        <div class="header-title">
+          <h1 id="pageTitle">仪表盘 Overview</h1>
+          <p id="pageSub">查看系统实时监控指标与硬盘状态</p>
+        </div>
+        <div class="header-actions">
+          <span id="liveClock" class="clock-badge">00:00:00</span>
+          <button id="refreshBtn" class="icon-btn" title="刷新状态">↻</button>
+          <button id="saveBtn" class="primary-btn">💾 保存全部配置</button>
+        </div>
+      </header>
+
+      <div class="content-body">
+        <!-- 模块 1：仪表盘 Module 1: Dashboard -->
+        <section id="module-dashboard" class="module-pane active">
+          <!-- 指标网格 Metrics Grid -->
+          <div class="dashboard-grid">
+            <div class="dashboard-card metric-card">
+              <div class="card-icon red">🔴</div>
+              <div class="card-info">
+                <span class="label">当前正在录制</span>
+                <strong id="dashActiveCount" class="val">0</strong>
+                <small id="dashMaxParallel">最大并发上限: 3</small>
+              </div>
+            </div>
+
+            <div class="dashboard-card metric-card">
+              <div class="card-icon blue">📺</div>
+              <div class="card-info">
+                <span class="label">已配置直播间</span>
+                <strong id="dashStreamCount" class="val">0</strong>
+                <small id="dashEnabledCount">已启用: 0</small>
+              </div>
+            </div>
+
+            <div class="dashboard-card metric-card">
+              <div class="card-icon green">📁</div>
+              <div class="card-info">
+                <span class="label">已录制文件切片</span>
+                <strong id="dashTotalFiles" class="val">0 个</strong>
+                <small id="dashTotalSize">总文件体积: 0 GB</small>
+              </div>
+            </div>
+
+            <div class="dashboard-card metric-card">
+              <div class="card-icon purple">⏱️</div>
+              <div class="card-info">
+                <span class="label">服务运行时间</span>
+                <strong id="dashUptime" class="val">00:00:00</strong>
+                <small id="dashScanInterval">巡检周期: 300 秒</small>
+              </div>
+            </div>
+          </div>
+
+          <!-- 硬盘空间占用面板 -->
+          <div class="dashboard-card disk-panel">
+            <div class="disk-header">
+              <h3>💾 NAS 硬盘空间监控</h3>
+              <span id="diskText" class="disk-info-badge">已使用 0 GB / 剩余 0 GB / 总 0 GB</span>
+            </div>
+            <div class="progress-bar-bg">
+              <div id="diskProgressBar" class="progress-bar-fill" style="width: 0%"></div>
+            </div>
+            <div class="disk-meta">
+              <span>预留安全空间限制: <strong id="dashMinFree">2 GB</strong></span>
+              <span id="diskPercentText">使用率 0%</span>
+            </div>
+          </div>
+
+          <!-- 快速概览状态表格 -->
+          <div class="dashboard-card">
+            <h3>📌 监控的直播间实时快照</h3>
+            <div id="dashStreamList" class="dash-stream-list"></div>
+          </div>
+        </section>
+
+        <!-- 模块 2：实时预览 Module 2: Live Preview -->
+        <section id="module-preview" class="module-pane">
+          <div class="preview-layout">
+            <!-- 左侧：画面/流实时预览面板 -->
+            <div class="preview-main dashboard-card">
+              <div class="preview-header">
+                <h3>📺 正在录制中的直播流画面预览</h3>
+                <div class="header-right-group" style="display:flex; align-items:center; gap:8px;">
+                  <select id="previewQualitySelect" class="sm-select" title="选定画质">
+                    <option value="best">原画 / 最佳 (OD)</option>
+                    <option value="BD">蓝光 (BD)</option>
+                    <option value="UHD">超清 (1080P/UHD)</option>
+                    <option value="HD">高清 (720P/HD)</option>
+                    <option value="SD">标清 (480P/SD)</option>
+                    <option value="LD">流畅 (360P/LD)</option>
+                  </select>
+                  <span id="previewStreamName" class="badge">暂无活动录制</span>
+                </div>
+              </div>
+              <div class="video-container">
+                <video id="previewVideo" autoplay muted playsinline></video>
+                <div id="playerOverlay" class="player-overlay-bar">
+                  <button id="muteToggleBtn" class="player-icon-btn" title="静音/取消静音">🔇</button>
+                  <button id="fullscreenToggleBtn" class="player-icon-btn" title="全屏">⛶</button>
+                </div>
+                <div id="videoFallback" class="video-fallback">
+                  <div class="fallback-icon">📡</div>
+                  <div id="fallbackText" class="fallback-text">请在右侧选择正在录制的直播间查看预览</div>
+                </div>
+              </div>
+              <div id="previewMeta" class="preview-meta">
+                <div class="meta-item"><span class="m-label">输出切片:</span> <span id="metaOutput">--</span></div>
+                <div class="meta-item"><span class="m-label">开始时间:</span> <span id="metaStartedAt">--</span></div>
+                <div class="meta-item"><span class="m-label">解析引擎:</span> <span id="metaProvider">--</span></div>
+              </div>
+            </div>
+
+            <!-- 右侧：当前直播间管理列表 -->
+            <div class="preview-side dashboard-card">
+              <h3>🔴 正在录制 & 直播间监控</h3>
+              <div id="previewActiveList" class="preview-active-list"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 模块 3：配置中心 Module 3: Config Center -->
+        <section id="module-config" class="module-pane">
+          <!-- 横向二级菜单 Tabs -->
+          <div class="sub-nav">
+            <button class="tab-item active" data-tab="config-streams">📺 直播间巡检配置</button>
+            <button class="tab-item" data-tab="config-global">⚙️ 全局系统参数配置</button>
+            <button class="tab-item" data-tab="config-cookies">🍪 Cookie 凭据管理</button>
+          </div>
+
+          <!-- 二级 Tab 1：直播间巡检配置（默认&最优先） -->
+          <div id="tab-config-streams" class="tab-pane active">
+            <div class="panel-head">
+              <div class="head-text">
+                <h3>直播间列表配置</h3>
+                <p>添加或编辑需要录制的主播地址、解析模式与画质。</p>
+              </div>
+              <button id="addBtn" class="primary-btn">+ 添加新直播间</button>
+            </div>
+            <div id="streams" class="streams-list"></div>
+          </div>
+
+          <!-- 二级 Tab 2：全局系统配置 -->
+          <div id="tab-config-global" class="tab-pane">
+            <div class="dashboard-card">
+              <h3>系统全局参数设置</h3>
+              <div class="form-grid">
+                <label>巡检扫描间隔 (秒)<input id="scanInterval" type="number" min="10" step="10"></label>
+                <label>最大并发录制数<input id="maxParallel" type="number" min="1" step="1"></label>
+                <label>NAS 预留磁盘空间 (GB)<input id="minFree" type="number" min="0" step="1"></label>
+                <label>TS 分段切片时间 (秒, 0禁用)<input id="segmentSeconds" type="number" min="0" step="60"></label>
+                <label>视频保存封装格式<input id="recordFormat" type="text" placeholder="ts"></label>
+                <label>FFmpeg 日志输出级别<input id="ffmpegLoglevel" type="text" placeholder="warning"></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 二级 Tab 3：Cookie 凭据管理 -->
+          <div id="tab-config-cookies" class="tab-pane">
+            <div class="dashboard-card cookie-layout">
+              <div class="cookie-sidebar">
+                <div class="sidebar-head">
+                  <span>Cookie 凭据文件列表</span>
+                  <button id="newCookieBtn" class="sm-btn">+ 新建</button>
+                </div>
+                <ul id="cookieList" class="cookie-list"></ul>
+              </div>
+              <div class="cookie-editor">
+                <div class="form-group">
+                  <label>Cookie 文件名 (保存在 /config/cookies/ 路径下)</label>
+                  <input id="cookieFilename" type="text" placeholder="douyin.txt">
+                </div>
+                <div class="form-group">
+                  <label>Cookie 文本内容</label>
+                  <textarea id="cookieContent" rows="12" placeholder="粘贴从浏览器获取的 Cookie 文本..."></textarea>
+                </div>
+                <div class="editor-actions">
+                  <button id="deleteCookieBtn" class="danger-btn">删除此文件</button>
+                  <button id="saveCookieBtn" class="primary-btn">保存 Cookie 文件</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 模块 4：日志与文件 Module 4: Logs & Files -->
+        <section id="module-logs" class="module-pane">
+          <!-- 横向二级菜单 Tabs -->
+          <div class="sub-nav">
+            <button class="tab-item active" data-tab="logs-system">📜 系统运行日志</button>
+            <button class="tab-item" data-tab="logs-files">📁 已录制切片文件</button>
+          </div>
+
+          <!-- 二级 Tab 1：实时系统日志 -->
+          <div id="tab-logs-system" class="tab-pane active">
+            <div class="dashboard-card">
+              <div class="panel-head">
+                <h3>容器运行日志监控</h3>
+                <div class="head-actions">
+                  <button id="refreshLogBtn">🔄 刷新日志</button>
+                </div>
+              </div>
+              <pre id="logContent" class="log-box">正在加载运行日志...</pre>
+            </div>
+          </div>
+
+          <!-- 二级 Tab 2：已录制切片文件 -->
+          <div id="tab-logs-files" class="tab-pane">
+            <div class="dashboard-card">
+              <div class="panel-head">
+                <div>
+                  <h3>已录制的切片文件列表</h3>
+                  <p class="desc" style="margin:2px 0 0; font-size:12px;">支持在线实时预览，以及将 .ts 文件一键高速无损转码为 .mp4 格式。</p>
+                </div>
+                <div class="head-actions" style="display:flex; gap:8px;">
+                  <button id="batchConvertBtn" class="accent-btn">🔄 TS 转 MP4 工具</button>
+                  <button id="refreshFilesBtn">🔄 刷新列表</button>
+                </div>
+              </div>
+              <div class="table-wrapper">
+                <table class="file-table">
+                  <thead>
+                    <tr>
+                      <th>文件相对路径</th>
+                      <th>体积大小 (MB)</th>
+                      <th>修改时间</th>
+                      <th>操作</th>
+                    </tr>
+                  </thead>
+                  <tbody id="fileTableBody">
+                    <tr><td colspan="4" class="empty">暂无切片文件</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+      </div>
+    </main>
+  </div>
+
+  <!-- 初始化向导 Modal -->
+  <dialog id="wizardModal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>✨ NAS Live Recorder 初始化向导</h2>
+        <button class="close-btn" onclick="wizardModal.close()">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="wizard-steps">
+          <div class="step active" data-step="1">1. 基础参数</div>
+          <div class="step" data-step="2">2. 添加第一个直播间</div>
+          <div class="step" data-step="3">3. 完成设置</div>
+        </div>
+
+        <div class="step-pane active" id="pane1">
+          <p class="desc">设置 NAS 运行的基本参数。推荐保持默认最佳实践。</p>
+          <div class="form-group">
+            <label>巡检扫描频率 (秒)</label>
+            <input id="wizScan" type="number" value="300">
+            <small>建议 300 秒 (5分钟)，避免过于频繁引发平台风控。</small>
+          </div>
+          <div class="form-group">
+            <label>并发录制上限</label>
+            <input id="wizParallel" type="number" value="3">
+            <small>同时录制的最大直播间数量。</small>
+          </div>
+          <div class="form-group">
+            <label>NAS 最低预留磁盘空间 (GB)</label>
+            <input id="wizMinFree" type="number" value="5">
+            <small>避免录制写爆磁盘。建议至少预留 5GB 以上。</small>
+          </div>
+        </div>
+
+        <div class="step-pane" id="pane2">
+          <p class="desc">添加你要录制的第一个主播直播间：</p>
+          <div class="form-group">
+            <label>直播间名称 / 主播名</label>
+            <input id="wizName" type="text" placeholder="例如: 抖音主播A">
+          </div>
+          <div class="form-group">
+            <label>直播间网页 URL 地址</label>
+            <input id="wizUrl" type="text" placeholder="https://live.douyin.com/123456">
+          </div>
+          <div class="form-group">
+            <label>解析模式 (Provider)</label>
+            <select id="wizProvider">
+              <option value="auto">auto (自动选择)</option>
+              <option value="douyinliverecorder">douyinliverecorder (抖音/快手/虎牙/斗鱼/B站)</option>
+              <option value="direct">direct (m3u8/flv直链)</option>
+              <option value="yt-dlp">yt-dlp (YouTube/外网)</option>
+              <option value="streamlink">streamlink (Twitch/通用)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="step-pane" id="pane3">
+          <div class="success-box">
+            <div class="success-icon">🎉</div>
+            <h3>即刻开启自动常驻录制！</h3>
+            <p>点击“完成初始化”，系统将保存所有设置并在后台自动开展开播巡检。</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="wizPrevBtn" disabled>上一步</button>
+        <button id="wizNextBtn" class="primary-btn">下一步</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 切片文件播放预览 Modal -->
+  <dialog id="filePlayerModal" class="modal modal-large">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2 id="filePlayerTitle">🎬 切片文件播放预览</h2>
+        <button id="closeFilePlayerBtn" class="close-btn">✕</button>
+      </div>
+      <div class="modal-body" style="padding: 16px;">
+        <div class="video-container" style="aspect-ratio: 16/9;">
+          <video id="fileVideo" controls autoplay style="width:100%; height:100%; object-fit:contain;"></video>
+        </div>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- TS 转 MP4 工具 Modal -->
+  <dialog id="convertToolModal" class="modal">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h2>🔄 TS 切片转 MP4 无损转换工具</h2>
+        <button id="closeConvertToolBtn" class="close-btn">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="desc">调用 FFmpeg 对 .ts 切片进行封装重构（1秒内无损完成转换，不重新编码音视频）。</p>
+        <div class="form-group">
+          <label>选择已录制的 .ts 切片文件</label>
+          <select id="convertSelectFile" style="width:100%; margin-bottom:8px;"></select>
+          <input id="convertInputFile" type="text" placeholder="或直接输入切片相对路径: 主播/2026-07-22/xxx.ts">
+        </div>
+        <div class="form-group">
+          <label class="switch" style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+            <input id="convertDeleteOrig" type="checkbox">
+            <span></span>
+            <span style="font-size:13px; color:var(--text);">转换完成后自动删除原 .ts 文件</span>
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button id="startConvertBtn" class="primary-btn">🚀 立即转换 MP4</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- 直播间模板卡片 -->
+  <template id="streamTemplate">
+    <article class="stream-card">
+      <div class="stream-head">
+        <label class="switch">
+          <input data-field="enabled" type="checkbox">
+          <span></span>
+        </label>
+        <input data-field="name" class="name-input" placeholder="直播间名称/主播名">
+        <button data-action="delete" class="danger-btn icon-only-btn" title="删除直播间">🗑️</button>
+      </div>
+      <div class="stream-grid">
+        <label>直播链接 (URL)<input data-field="url" placeholder="https://live.douyin.com/..."></label>
+        <label>解析器 (Provider)
+          <select data-field="provider">
+            <option value="auto">auto</option>
+            <option value="douyinliverecorder">douyinliverecorder</option>
+            <option value="direct">direct</option>
+            <option value="yt-dlp">yt-dlp</option>
+            <option value="streamlink">streamlink</option>
+          </select>
+        </label>
+        <label>录制画质 (Quality)
+          <select data-field="quality">
+            <option value="best">原画 / 最佳 (OD / best)</option>
+            <option value="OD">原画 (OD)</option>
+            <option value="BD">蓝光 (BD)</option>
+            <option value="UHD">超清 (1080P / UHD)</option>
+            <option value="HD">高清 (720P / HD)</option>
+            <option value="SD">标清 (480P / SD)</option>
+            <option value="LD">流畅 (360P / LD)</option>
+          </select>
+        </label>
+        <label>专属巡检间隔 (秒)<input data-field="interval_seconds" type="number" min="0" step="10" placeholder="继承全局"></label>
+        <label>Cookie 文件路径<input data-field="cookies_file" placeholder="/config/cookies/douyin.txt"></label>
+        <label>代理地址 (Proxy)<input data-field="proxy" placeholder="http://host:7890"></label>
+      </div>
+      <label class="wide">请求头 (Headers)
+        <textarea data-field="headers" rows="2" placeholder="User-Agent: Mozilla/5.0 ..."></textarea>
+      </label>
+    </article>
+  </template>
+
+  <div id="toast" class="toast"></div>
+  <script src="/app.js?v=2.0"></script>
+</body>
+</html>

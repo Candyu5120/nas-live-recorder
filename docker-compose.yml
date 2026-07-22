@@ -1,0 +1,19 @@
+services:
+  nas-live-recorder:
+    build: .
+    container_name: nas-live-recorder
+    restart: unless-stopped
+    environment:
+      TZ: Asia/Shanghai
+      LOG_LEVEL: INFO
+      CONFIG_FILE: /config/config.yaml
+      STATE_DIR: /state
+      WEB_HOST: 0.0.0.0
+      WEB_PORT: 8080
+    ports:
+      - "8080:8080"
+    volumes:
+      - /vol3/1000/Docker-App/DouyinLive/Config:/config
+      - /vol3/1000/Docker-App/DouyinLive/Recordings:/recordings
+      - /vol3/1000/Docker-App/DouyinLive/Logs:/logs
+      - /vol3/1000/Docker-App/DouyinLive/State:/state

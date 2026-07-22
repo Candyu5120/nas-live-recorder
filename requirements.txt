@@ -1,0 +1,4 @@
+PyYAML
+aiohttp
+streamlink
+yt-dlp

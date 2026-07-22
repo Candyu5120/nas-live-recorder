@@ -1,0 +1,8 @@
+config/config.yaml
+config/cookies/
+recordings/
+logs/
+state/
+__pycache__/
+*.pyc
+.idea/

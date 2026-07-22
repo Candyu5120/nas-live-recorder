@@ -1,0 +1,39 @@
+global:
+  output_dir: /recordings
+  state_dir: /state
+  log_dir: /logs
+  scan_interval_seconds: 300
+  retry_after_record_seconds: 30
+  max_parallel_recordings: 3
+  min_free_space_gb: 2
+  record_format: ts
+  segment_seconds: 1800
+  ffmpeg_loglevel: warning
+
+streams:
+  - name: demo-direct-m3u8
+    enabled: false
+    provider: direct
+    url: https://example.com/live/stream.m3u8
+    quality: best
+
+  - name: twitch-example
+    enabled: false
+    provider: streamlink
+    url: https://www.twitch.tv/example
+    quality: best
+
+  - name: bilibili-or-youtube-example
+    enabled: false
+    provider: yt-dlp
+    url: https://www.youtube.com/@example/live
+    quality: best
+
+  - name: douyin-example
+    enabled: false
+    provider: douyinliverecorder
+    url: https://live.douyin.com/123456
+    quality: OD
+    cookies_file: /config/cookies/douyin.txt
+    headers:
+      User-Agent: Mozilla/5.0

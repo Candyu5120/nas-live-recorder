@@ -1,0 +1,6 @@
+recordings/
+logs/
+state/
+config/cookies/
+__pycache__/
+*.pyc
