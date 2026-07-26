@@ -9,6 +9,8 @@ global:
   record_format: ts
   segment_seconds: 1800
   ffmpeg_loglevel: warning
+  auto_convert_mp4: true
+  auto_delete_ts_after_convert: false
 
 streams:
   - name: demo-direct-m3u8

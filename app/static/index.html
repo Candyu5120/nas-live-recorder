@@ -202,6 +202,19 @@
                 <label>视频保存封装格式<input id="recordFormat" type="text" placeholder="ts"></label>
                 <label>FFmpeg 日志输出级别<input id="ffmpegLoglevel" type="text" placeholder="warning"></label>
               </div>
+              <div style="margin-top: 20px; display: flex; flex-direction: column; gap: 14px; padding-top: 16px; border-top: 1px solid var(--border, #e2e8f0);">
+                <h4 style="margin: 0;">📹 录制后自动处理策略</h4>
+                <label class="switch">
+                  <input id="autoConvertMp4" type="checkbox">
+                  <span class="slider"></span>
+                  <span class="switch-label">直播录制结束后自动无损转换为 .mp4 格式（默认开启）</span>
+                </label>
+                <label class="switch">
+                  <input id="autoDeleteTs" type="checkbox">
+                  <span class="slider"></span>
+                  <span class="switch-label">自动转换 MP4 成功后删除原始 .ts 切片文件</span>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -376,29 +389,83 @@
   </dialog>
 
   <!-- TS 转 MP4 工具 Modal -->
-  <dialog id="convertToolModal" class="modal">
+  <dialog id="convertToolModal" class="modal modal-large">
     <div class="modal-content">
       <div class="modal-header">
-        <h2>🔄 TS 切片转 MP4 无损转换工具</h2>
+        <h2>🔄 TS 切片转 MP4 工具箱</h2>
         <button id="closeConvertToolBtn" class="close-btn">✕</button>
       </div>
       <div class="modal-body">
-        <p class="desc">调用 FFmpeg 对 .ts 切片进行封装重构（1秒内无损完成转换，不重新编码音视频）。</p>
-        <div class="form-group">
-          <label>选择已录制的 .ts 切片文件</label>
-          <select id="convertSelectFile" style="width:100%; margin-bottom:8px;"></select>
-          <input id="convertInputFile" type="text" placeholder="或直接输入切片相对路径: 主播/2026-07-22/xxx.ts">
+        <p class="desc" style="margin-bottom:12px;">调用 FFmpeg 对 .ts 切片进行封装重构（1秒内无损完成转换，不重新编码音视频）。</p>
+
+        <!-- 工具箱 Sub Navigation -->
+        <div class="sub-nav convert-sub-nav" style="margin-bottom: 16px;">
+          <button class="tab-item active" data-convert-tab="single">📄 单切片转换</button>
+          <button class="tab-item" data-convert-tab="batch">⚡ 一键批量转换所有 TS</button>
+          <button class="tab-item" data-convert-tab="upload">📤 上传本地 TS 转换</button>
         </div>
-        <div class="form-group">
-          <label class="switch" style="display:flex; align-items:center; gap:8px; cursor:pointer;">
-            <input id="convertDeleteOrig" type="checkbox">
-            <span></span>
-            <span style="font-size:13px; color:var(--text);">转换完成后自动删除原 .ts 文件</span>
-          </label>
+
+        <!-- Tab 1: 单切片转换 -->
+        <div id="convert-tab-single" class="convert-pane active">
+          <div class="form-group">
+            <label>选择已录制的 .ts 切片文件</label>
+            <select id="convertSelectFile" style="width:100%; margin-bottom:8px;"></select>
+            <input id="convertInputFile" type="text" placeholder="或直接输入切片相对路径: 主播/2026-07-22/xxx.ts">
+          </div>
+          <div class="form-group">
+            <label class="switch">
+              <input id="convertDeleteOrig" type="checkbox">
+              <span class="slider"></span>
+              <span class="switch-label">转换完成后自动删除原 .ts 文件</span>
+            </label>
+          </div>
+          <div class="actions-right" style="margin-top: 16px;">
+            <button id="startConvertBtn" class="primary-btn">🚀 立即转换 MP4</button>
+          </div>
         </div>
-      </div>
-      <div class="modal-footer">
-        <button id="startConvertBtn" class="primary-btn">🚀 立即转换 MP4</button>
+
+        <!-- Tab 2: 一键批量转换所有 TS -->
+        <div id="convert-tab-batch" class="convert-pane">
+          <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 16px;">
+            <h4 style="margin:0 0 6px;">⚡ 一键扫描并转换所有 TS 文件</h4>
+            <p style="font-size: 13px; color: var(--muted); margin: 0 0 12px;">
+              系统将递归扫描已录制目录下的所有 `.ts` 切片，依次自动重构无损封装为 `.mp4` 格式。
+            </p>
+            <div class="form-group" style="margin-bottom:0;">
+              <label class="switch">
+                <input id="batchDeleteOrig" type="checkbox">
+                <span class="slider"></span>
+                <span class="switch-label">转换成功后自动删除原始 .ts 文件</span>
+              </label>
+            </div>
+          </div>
+          <div id="batchStatusBox" style="display:none; margin-bottom:16px; padding:12px; border-radius:6px; background:#eff6ff; border:1px solid #bfdbfe; font-size:13px; color:#1e40af;">
+            <span id="batchStatusText">正在转换中...</span>
+          </div>
+          <div class="actions-right">
+            <button id="startBatchConvertBtn" class="primary-btn">⚡ 立即一键转换所有 TS 文件</button>
+          </div>
+        </div>
+
+        <!-- Tab 3: 上传本地 TS 文件转换 -->
+        <div id="convert-tab-upload" class="convert-pane">
+          <div id="dropzone" class="upload-dropzone">
+            <div class="dropzone-icon">📁</div>
+            <div class="dropzone-text">点击选择或拖拽本地 .ts 文件到此处</div>
+            <input type="file" id="tsFileInput" accept=".ts" style="display:none;">
+          </div>
+          <div id="uploadFileInfo" style="display:none; margin-top:12px; padding:10px 14px; background:#f1f5f9; border-radius:6px; font-size:13px;">
+            📄 选定文件: <strong id="uploadFileName">--</strong> (<span id="uploadFileSize">0 MB</span>)
+          </div>
+          <div id="uploadResultBox" style="display:none; margin-top:12px; padding:12px; background:#ecfdf5; border:1px solid #a7f3d0; border-radius:6px; font-size:13px; color:#065f46;">
+            ✅ <span id="uploadResultText">转码成功！</span>
+            <a id="uploadDownloadLink" href="#" target="_blank" style="margin-left:8px; font-weight:600; color:#059669; text-decoration:underline;">点击预览/下载 MP4</a>
+          </div>
+          <div class="actions-right" style="margin-top: 16px;">
+            <button id="startUploadConvertBtn" class="primary-btn" disabled>🚀 开始上传并转换 MP4</button>
+          </div>
+        </div>
+
       </div>
     </div>
   </dialog>

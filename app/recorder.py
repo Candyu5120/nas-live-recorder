@@ -50,6 +50,8 @@ class AppConfig:
     record_format: str = "ts"
     segment_seconds: int = 1800
     ffmpeg_loglevel: str = "warning"
+    auto_convert_mp4: bool = True
+    auto_delete_ts_after_convert: bool = False
     streams: list[StreamConfig] = field(default_factory=list)
 
 
@@ -218,7 +220,46 @@ class RecorderApp:
             self.active_processes.pop(stream.name, None)
             self.recording_sem.release()
             await self.write_status()
+            if self.config.auto_convert_mp4:
+                asyncio.create_task(self.auto_convert_stream_ts(out_dir))
             await wait_or_stop(self.stop_event, self.config.retry_after_record_seconds)
+
+    async def auto_convert_stream_ts(self, out_dir: Path) -> None:
+        try:
+            if not out_dir.exists():
+                return
+            ts_files = [p for p in out_dir.glob("*.ts") if p.is_file()]
+            if not ts_files:
+                return
+            logging.info("auto converting %d .ts file(s) in %s to mp4", len(ts_files), out_dir)
+            for ts_file in ts_files:
+                output_file = ts_file.with_suffix(".mp4")
+                command = [
+                    "ffmpeg",
+                    "-hide_banner",
+                    "-loglevel",
+                    "warning",
+                    "-y",
+                    "-i",
+                    str(ts_file),
+                    "-c",
+                    "copy",
+                    str(output_file),
+                ]
+                process = await asyncio.create_subprocess_exec(
+                    *command,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                await process.communicate()
+                if process.returncode == 0:
+                    logging.info("auto converted: %s -> %s", ts_file.name, output_file.name)
+                    if self.config.auto_delete_ts_after_convert and ts_file.exists():
+                        ts_file.unlink()
+                else:
+                    logging.warning("failed to auto convert %s", ts_file.name)
+        except Exception:
+            logging.exception("error during auto_convert_stream_ts in %s", out_dir)
 
     async def status_loop(self) -> None:
         while not self.stop_event.is_set():
@@ -268,6 +309,8 @@ class RecorderApp:
             web.get("/api/files", self.handle_get_files),
             web.delete("/api/files", self.handle_delete_file),
             web.post("/api/convert_ts", self.handle_convert_ts),
+            web.post("/api/convert_all_ts", self.handle_convert_all_ts),
+            web.post("/api/upload_convert_ts", self.handle_upload_convert_ts),
             web.static("/stream_files", self.config.output_dir),
             web.get("/", self.handle_index),
             web.static("/", Path(__file__).parent / "static"),
@@ -500,6 +543,125 @@ class RecorderApp:
         except Exception as exc:
             return web.json_response({"ok": False, "message": f"转换异常: {exc}"}, status=500)
 
+    async def handle_convert_all_ts(self, request: web.Request) -> web.Response:
+        try:
+            payload = await request.json()
+        except Exception:
+            payload = {}
+        delete_original = payload.get("delete_original", False)
+
+        out_dir = self.config.output_dir
+        if not out_dir.exists():
+            return web.json_response({"ok": True, "message": "录制目录为空", "total": 0, "converted": 0})
+
+        ts_files = [p for p in out_dir.glob("**/*.ts") if p.is_file()]
+        total = len(ts_files)
+        if total == 0:
+            return web.json_response({"ok": True, "message": "未找到任何 .ts 切片文件", "total": 0, "converted": 0})
+
+        converted = 0
+        failed = 0
+        for ts_file in ts_files:
+            output_file = ts_file.with_suffix(".mp4")
+            command = [
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "warning",
+                "-y",
+                "-i",
+                str(ts_file),
+                "-c",
+                "copy",
+                str(output_file),
+            ]
+            try:
+                process = await asyncio.create_subprocess_exec(
+                    *command,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                await process.communicate()
+                if process.returncode == 0:
+                    converted += 1
+                    if delete_original and ts_file.exists():
+                        ts_file.unlink()
+                else:
+                    failed += 1
+            except Exception:
+                failed += 1
+
+        msg = f"全量转换完成！共找到 {total} 个文件，成功转换 {converted} 个"
+        if failed > 0:
+            msg += f"，失败 {failed} 个"
+        return web.json_response({
+            "ok": True,
+            "message": msg,
+            "total": total,
+            "converted": converted,
+            "failed": failed,
+        })
+
+    async def handle_upload_convert_ts(self, request: web.Request) -> web.Response:
+        if not request.content_type.startswith("multipart/"):
+            return web.json_response({"ok": False, "message": "请求格式必须为 multipart/form-data"}, status=400)
+
+        reader = await request.multipart()
+        field = await reader.next()
+        if not field or field.name != "file":
+            return web.json_response({"ok": False, "message": "未找到上传的文件"}, status=400)
+
+        filename = safe_filename(field.filename or "upload.ts")
+        if not filename.lower().endswith(".ts"):
+            filename += ".ts"
+
+        upload_dir = self.config.output_dir / "uploads"
+        upload_dir.mkdir(parents=True, exist_ok=True)
+        ts_path = upload_dir / filename
+
+        with open(ts_path, "wb") as f:
+            while True:
+                chunk = await field.read_chunk()
+                if not chunk:
+                    break
+                f.write(chunk)
+
+        output_file = ts_path.with_suffix(".mp4")
+        command = [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "warning",
+            "-y",
+            "-i",
+            str(ts_path),
+            "-c",
+            "copy",
+            str(output_file),
+        ]
+        try:
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            stdout, stderr = await process.communicate()
+            if process.returncode == 0:
+                if ts_path.exists():
+                    ts_path.unlink()
+                rel_output = str(output_file.relative_to(self.config.output_dir)).replace("\\", "/")
+                return web.json_response({
+                    "ok": True,
+                    "message": "文件上传并无损转换完成",
+                    "output_path": rel_output,
+                    "filename": output_file.name,
+                })
+            else:
+                err_text = stderr.decode(errors="ignore")
+                return web.json_response({"ok": False, "message": f"转码失败: {err_text[-200:]}"}, status=500)
+        except Exception as exc:
+            return web.json_response({"ok": False, "message": f"转码异常: {exc}"}, status=500)
+
 
 async def resolve_stream(stream: StreamConfig) -> dict[str, str] | None:
     providers = [stream.provider] if stream.provider != "auto" else [
@@ -664,6 +826,8 @@ def load_config(path: Path) -> AppConfig:
                 "  min_free_space_gb: 2\n"
                 "  record_format: ts\n"
                 "  segment_seconds: 1800\n"
+                "  auto_convert_mp4: true\n"
+                "  auto_delete_ts_after_convert: false\n"
                 "streams: []\n"
             )
             path.write_text(default_content, encoding="utf-8")
@@ -685,6 +849,8 @@ def load_config(path: Path) -> AppConfig:
         record_format=str(global_cfg.get("record_format", "ts")),
         segment_seconds=int(global_cfg.get("segment_seconds", 1800)),
         ffmpeg_loglevel=str(global_cfg.get("ffmpeg_loglevel", "warning")),
+        auto_convert_mp4=bool(global_cfg.get("auto_convert_mp4", True)),
+        auto_delete_ts_after_convert=bool(global_cfg.get("auto_delete_ts_after_convert", False)),
         streams=streams,
     )
 

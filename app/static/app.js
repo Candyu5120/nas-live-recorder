@@ -141,6 +141,8 @@ function loadGlobalForm() {
   $("#segmentSeconds").value = global.segment_seconds ?? 1800;
   $("#recordFormat").value = global.record_format ?? "ts";
   $("#ffmpegLoglevel").value = global.ffmpeg_loglevel ?? "warning";
+  if ($("#autoConvertMp4")) $("#autoConvertMp4").checked = global.auto_convert_mp4 ?? true;
+  if ($("#autoDeleteTs")) $("#autoDeleteTs").checked = global.auto_delete_ts_after_convert ?? false;
 }
 
 function readGlobalForm() {
@@ -152,6 +154,8 @@ function readGlobalForm() {
     segment_seconds: Number($("#segmentSeconds").value || 0),
     record_format: $("#recordFormat").value.trim() || "ts",
     ffmpeg_loglevel: $("#ffmpegLoglevel").value.trim() || "warning",
+    auto_convert_mp4: $("#autoConvertMp4") ? Boolean($("#autoConvertMp4").checked) : true,
+    auto_delete_ts_after_convert: $("#autoDeleteTs") ? Boolean($("#autoDeleteTs").checked) : false,
   };
 }
 
@@ -769,6 +773,18 @@ function initEventListeners() {
     convertToolModal?.showModal();
   });
 
+  // Modal Tab Switching
+  $$(".convert-sub-nav .tab-item").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const tab = btn.dataset.convertTab;
+      $$(".convert-sub-nav .tab-item").forEach((el) => el.classList.remove("active"));
+      btn.classList.add("active");
+
+      $$(".convert-pane").forEach((pane) => pane.classList.remove("active"));
+      $(`#convert-tab-${tab}`)?.classList.add("active");
+    });
+  });
+
   $("#convertSelectFile")?.addEventListener("change", (e) => {
     $("#convertInputFile").value = e.target.value;
   });
@@ -777,6 +793,7 @@ function initEventListeners() {
     convertToolModal?.close();
   });
 
+  // Tab 1: Single file convert
   $("#startConvertBtn")?.addEventListener("click", async () => {
     const relPath = $("#convertInputFile").value.trim();
     const deleteOrig = $("#convertDeleteOrig").checked;
@@ -793,6 +810,120 @@ function initEventListeners() {
       await fetchFiles();
     } catch (err) {
       showToast(`转换失败: ${err.message}`);
+    }
+  });
+
+  // Tab 2: Batch convert all TS files
+  $("#startBatchConvertBtn")?.addEventListener("click", async () => {
+    const deleteOrig = $("#batchDeleteOrig").checked;
+    const btn = $("#startBatchConvertBtn");
+    const statusBox = $("#batchStatusBox");
+    const statusText = $("#batchStatusText");
+
+    btn.disabled = true;
+    btn.textContent = "⌛ 正在全量转换中...";
+    if (statusBox) statusBox.style.display = "block";
+    if (statusText) statusText.textContent = "⏳ 正在扫描并调用 FFmpeg 无损转码所有 TS 文件，请稍候...";
+
+    try {
+      const res = await api("/api/convert_all_ts", {
+        method: "POST",
+        body: JSON.stringify({ delete_original: deleteOrig }),
+      });
+      if (statusText) statusText.textContent = `✅ ${res.message}`;
+      showToast(res.message || "批量转换完成！");
+      await fetchFiles();
+    } catch (err) {
+      if (statusText) statusText.textContent = `❌ 批量转换失败: ${err.message}`;
+      showToast(`批量转换失败: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "⚡ 立即一键转换所有 TS 文件";
+    }
+  });
+
+  // Tab 3: Upload local TS file convert
+  const dropzone = $("#dropzone");
+  const tsFileInput = $("#tsFileInput");
+  let selectedUploadFile = null;
+
+  if (dropzone && tsFileInput) {
+    dropzone.addEventListener("click", () => tsFileInput.click());
+
+    dropzone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropzone.classList.add("dragover");
+    });
+
+    dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+
+    dropzone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropzone.classList.remove("dragover");
+      if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+        handleUploadFileSelect(e.dataTransfer.files[0]);
+      }
+    });
+
+    tsFileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files.length > 0) {
+        handleUploadFileSelect(e.target.files[0]);
+      }
+    });
+  }
+
+  function handleUploadFileSelect(file) {
+    if (!file.name.toLowerCase().endswith?.(".ts") && !file.name.toLowerCase().endsWith(".ts")) {
+      return showToast("只能选择 .ts 格式视频文件");
+    }
+    selectedUploadFile = file;
+    $("#uploadFileName").textContent = file.name;
+    $("#uploadFileSize").textContent = (file.size / (1024 * 1024)).toFixed(2) + " MB";
+    $("#uploadFileInfo").style.display = "block";
+    $("#uploadResultBox").style.display = "none";
+    $("#startUploadConvertBtn").disabled = false;
+  }
+
+  $("#startUploadConvertBtn")?.addEventListener("click", async () => {
+    if (!selectedUploadFile) return showToast("请先选择要上传的 .ts 文件");
+    const btn = $("#startUploadConvertBtn");
+    btn.disabled = true;
+    btn.textContent = "⌛ 上传并转换中...";
+    showToast("正在上传并转换中...");
+
+    try {
+      const formData = new FormData();
+      formData.append("file", selectedUploadFile);
+
+      const response = await fetch("/api/upload_convert_ts", {
+        method: "POST",
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const text = await response.text();
+        throw new Error(text);
+      }
+
+      const res = await response.json();
+      if (res.ok) {
+        showToast(res.message || "转码成功！");
+        $("#uploadResultText").textContent = res.message || "转码成功！";
+        const link = $("#uploadDownloadLink");
+        if (link) {
+          link.href = `/stream_files/${res.output_path}`;
+          link.textContent = `▶️ 点击预览 / 下载 ${res.filename}`;
+        }
+        $("#uploadResultBox").style.display = "block";
+        await fetchFiles();
+      } else {
+        throw new Error(res.message || "转码失败");
+      }
+    } catch (err) {
+      showToast(`上传转码失败: ${err.message}`);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "🚀 开始上传并转换 MP4";
     }
   });
 }

@@ -698,14 +698,19 @@ textarea {
 /* Switch Toggle */
 .switch {
   display: inline-flex;
+  align-items: center;
+  gap: 8px;
   cursor: pointer;
+  user-select: none;
 }
 
 .switch input {
   display: none;
 }
 
-.switch span {
+.switch .slider,
+.switch > span:first-of-type {
+  flex-shrink: 0;
   width: 44px;
   height: 24px;
   border-radius: 999px;
@@ -714,7 +719,8 @@ textarea {
   transition: background 0.18s ease;
 }
 
-.switch span::after {
+.switch .slider::after,
+.switch > span:first-of-type::after {
   content: "";
   position: absolute;
   width: 18px;
@@ -727,12 +733,61 @@ textarea {
   transition: transform 0.18s ease;
 }
 
-.switch input:checked + span {
+.switch input:checked + .slider,
+.switch input:checked + span:first-of-type {
   background: var(--accent);
 }
 
-.switch input:checked + span::after {
+.switch input:checked + .slider::after,
+.switch input:checked + span:first-of-type::after {
   transform: translateX(20px);
+}
+
+.switch-label {
+  font-size: 13px;
+  color: var(--text);
+  line-height: 1.4;
+}
+
+/* Upload Dropzone & Convert Tool Modal Styles */
+.upload-dropzone {
+  border: 2px dashed #cbd5e1;
+  border-radius: 8px;
+  padding: 28px 16px;
+  text-align: center;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.upload-dropzone:hover,
+.upload-dropzone.dragover {
+  border-color: var(--accent);
+  background: #eff6ff;
+}
+
+.dropzone-icon {
+  font-size: 32px;
+  margin-bottom: 8px;
+}
+
+.dropzone-text {
+  font-size: 14px;
+  color: var(--text-muted, #64748b);
+}
+
+.convert-pane {
+  display: none;
+}
+
+.convert-pane.active {
+  display: block;
+}
+
+.actions-right {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
 }
 
 /* Cookie Store */
